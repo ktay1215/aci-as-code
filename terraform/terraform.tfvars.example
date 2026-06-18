@@ -1,0 +1,12 @@
+# terraform.tfvars.example
+# Copy to terraform.tfvars for LOCAL runs only. terraform.tfvars is gitignored.
+# Do NOT put the password here for CI — the pipeline injects it as
+# TF_VAR_apic_password from the APIC_PASSWORD secret.
+
+apic_url      = "https://eynaciapic01.kan.org.au"
+apic_username = "terraform_admin"
+apic_insecure = true
+
+# For a quick local plan/apply, export the password instead of writing it here:
+#   export TF_VAR_apic_password='********'
+# apic_password is intentionally omitted from this file.

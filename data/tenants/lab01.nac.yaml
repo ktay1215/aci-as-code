@@ -1,0 +1,23 @@
+# data/tenants/lab01.nac.yaml
+# Network-as-Code (NaC) desired-state intent for the lab tenant.
+# This single file is the source of truth for tenant lab01. Edit YAML, commit,
+# let the pipeline plan/apply. Keep changes small and reviewable.
+---
+apic:
+  tenants:
+    - name: lab01
+      description: "Lab tenant managed as code"
+
+      vrfs:
+        - name: vrf-lab01
+          description: "Lab VRF"
+
+      bridge_domains:
+        - name: bd-app01
+          description: "App bridge domain"
+          vrf: vrf-lab01
+          # Default gateway / subnet for endpoints in this BD.
+          subnets:
+            - ip: 10.20.110.1/24
+              # ASSUMPTION: scope defaults are fine for the lab. Add
+              # 'public: true' or 'shared: true' later if routes must leak.

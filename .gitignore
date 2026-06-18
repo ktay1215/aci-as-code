@@ -1,0 +1,36 @@
+# ---- Terraform ----
+**/.terraform/*
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+# Plan output / archives
+tfplan
+*.tfplan
+terraform.tgz
+
+# Variable files that may contain real values
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# ---- Secrets / local env ----
+.env
+*.env
+secrets.*
+*.pem
+*.key
+
+# ---- Editor / OS ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

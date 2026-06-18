@@ -1,0 +1,162 @@
+# azure-pipelines.yml
+# Pipeline: aci-lab-pipeline
+# Project:  NetworkAutomationLab
+#
+# Flow: Validate -> Plan -> Apply (gated by the 'aci-lab' environment approval).
+# Runs on the self-hosted agent pool that can reach the APIC.
+#
+# Secrets: the variable group 'aci-lab-secrets' must define APIC_PASSWORD as a
+# SECRET variable. It is surfaced to Terraform as TF_VAR_apic_password and is
+# never echoed.
+
+name: aci-lab-pipeline
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - terraform/**
+      - data/**
+      - azure-pipelines.yml
+
+# Validate + plan on PRs so changes are reviewed before merge.
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - terraform/**
+      - data/**
+      - azure-pipelines.yml
+
+pool:
+  name: self-hosted-aci
+
+variables:
+  - group: aci-lab-secrets          # provides APIC_PASSWORD (secret)
+  - name: TF_VERSION
+    value: "1.9.0"
+  - name: TF_WORKING_DIR
+    value: "$(System.DefaultWorkingDirectory)/terraform"
+  # Non-secret APIC settings. Override here or move into the variable group.
+  - name: APIC_URL
+    value: "https://eynaciapic01.kan.org.au"
+  - name: APIC_USERNAME
+    value: "terraform_admin"
+  - name: APIC_INSECURE
+    value: "true"
+
+stages:
+  # ------------------------------------------------------------------
+  - stage: Validate
+    displayName: "Validate (fmt + init + validate)"
+    jobs:
+      - job: validate
+        displayName: "terraform validate"
+        steps:
+          - checkout: self
+
+          # ASSUMPTION: Terraform 1.9.0 is preinstalled on the self-hosted
+          # agent. If not, install the official Terraform extension and add the
+          # 'TerraformInstaller@1' task here instead of this guard.
+          - script: |
+              set -euo pipefail
+              terraform version
+              echo "Expecting Terraform $(TF_VERSION)"
+            displayName: "Check Terraform"
+
+          - script: |
+              set -euo pipefail
+              terraform fmt -check -recursive
+            workingDirectory: $(TF_WORKING_DIR)
+            displayName: "terraform fmt -check"
+
+          - script: |
+              set -euo pipefail
+              terraform init -input=false -backend=false
+              terraform validate
+            workingDirectory: $(TF_WORKING_DIR)
+            displayName: "init (no backend) + validate"
+
+  # ------------------------------------------------------------------
+  - stage: Plan
+    displayName: "Plan"
+    dependsOn: Validate
+    jobs:
+      - job: plan
+        displayName: "terraform plan"
+        env:
+          TF_VAR_apic_url: $(APIC_URL)
+          TF_VAR_apic_username: $(APIC_USERNAME)
+          TF_VAR_apic_insecure: $(APIC_INSECURE)
+          TF_VAR_apic_password: $(APIC_PASSWORD)   # secret from variable group
+        steps:
+          - checkout: self
+
+          - script: |
+              set -euo pipefail
+              terraform init -input=false
+            workingDirectory: $(TF_WORKING_DIR)
+            displayName: "terraform init"
+
+          - script: |
+              set -euo pipefail
+              terraform plan -input=false -out=tfplan
+            workingDirectory: $(TF_WORKING_DIR)
+            displayName: "terraform plan"
+
+          # Carry the initialized working dir + plan to the Apply stage.
+          # NOTE: this also carries local state. Move to a remote backend
+          # before promoting beyond the lab (see versions.tf).
+          - task: ArchiveFiles@2
+            displayName: "Package terraform dir"
+            inputs:
+              rootFolderOrFile: $(TF_WORKING_DIR)
+              includeRootFolder: false
+              archiveType: tar
+              tarCompression: gz
+              archiveFile: $(Build.ArtifactStagingDirectory)/terraform.tgz
+              replaceExistingArchive: true
+
+          - publish: $(Build.ArtifactStagingDirectory)/terraform.tgz
+            artifact: terraform-plan
+            displayName: "Publish plan artifact"
+
+  # ------------------------------------------------------------------
+  - stage: Apply
+    displayName: "Apply (approval required)"
+    dependsOn: Plan
+    # Only apply from main; PR builds stop after Plan.
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: apply
+        displayName: "terraform apply"
+        # Approvals/checks configured on this environment gate the apply.
+        environment: aci-lab
+        env:
+          TF_VAR_apic_url: $(APIC_URL)
+          TF_VAR_apic_username: $(APIC_USERNAME)
+          TF_VAR_apic_insecure: $(APIC_INSECURE)
+          TF_VAR_apic_password: $(APIC_PASSWORD)
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: terraform-plan
+                  displayName: "Download plan artifact"
+
+                - script: |
+                    set -euo pipefail
+                    mkdir -p "$(TF_WORKING_DIR)"
+                    tar -xzf "$(Pipeline.Workspace)/terraform-plan/terraform.tgz" -C "$(TF_WORKING_DIR)"
+                  displayName: "Unpack terraform dir"
+
+                - script: |
+                    set -euo pipefail
+                    terraform apply -input=false tfplan
+                  workingDirectory: $(TF_WORKING_DIR)
+                  displayName: "terraform apply tfplan"
