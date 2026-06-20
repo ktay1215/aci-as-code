@@ -97,27 +97,33 @@ stages:
     jobs:
       - job: plan
         displayName: "Terraform plan"
-        # Secret injection: APIC_PASSWORD (secret var) -> TF_VAR_apic_password.
-        # Mapping it under env keeps it out of logs; it is never echoed.
-        env:
-          TF_VAR_apic_url: $(APIC_URL)
-          TF_VAR_apic_username: $(APIC_USERNAME)
-          TF_VAR_apic_insecure: $(APIC_INSECURE)
-          TF_VAR_apic_password: $(APIC_PASSWORD)
         steps:
           - checkout: self
 
+          # Secret injection: APIC_PASSWORD (secret var) -> TF_VAR_apic_password.
+          # `env` must live on the step (not the job); mapping the secret here
+          # keeps it out of logs — secret vars are masked and never echoed.
           - script: |
               set -euo pipefail
               terraform init -input=false
             workingDirectory: $(TF_WORKING_DIR)
             displayName: "terraform init"
+            env:
+              TF_VAR_apic_url: $(APIC_URL)
+              TF_VAR_apic_username: $(APIC_USERNAME)
+              TF_VAR_apic_insecure: $(APIC_INSECURE)
+              TF_VAR_apic_password: $(APIC_PASSWORD)
 
           - script: |
               set -euo pipefail
               terraform plan -input=false -out=tfplan
             workingDirectory: $(TF_WORKING_DIR)
             displayName: "terraform plan -out=tfplan"
+            env:
+              TF_VAR_apic_url: $(APIC_URL)
+              TF_VAR_apic_username: $(APIC_USERNAME)
+              TF_VAR_apic_insecure: $(APIC_INSECURE)
+              TF_VAR_apic_password: $(APIC_PASSWORD)
 
           # Save the binary plan so Apply applies exactly what was reviewed.
           - publish: $(TF_WORKING_DIR)/tfplan
@@ -135,11 +141,6 @@ stages:
         displayName: "Terraform apply"
         # The 'aci-lab' environment's approval check gates this deployment.
         environment: aci-lab
-        env:
-          TF_VAR_apic_url: $(APIC_URL)
-          TF_VAR_apic_username: $(APIC_USERNAME)
-          TF_VAR_apic_insecure: $(APIC_INSECURE)
-          TF_VAR_apic_password: $(APIC_PASSWORD)
         strategy:
           runOnce:
             deploy:
@@ -155,6 +156,11 @@ stages:
                     terraform init -input=false
                   workingDirectory: $(TF_WORKING_DIR)
                   displayName: "terraform init"
+                  env:
+                    TF_VAR_apic_url: $(APIC_URL)
+                    TF_VAR_apic_username: $(APIC_USERNAME)
+                    TF_VAR_apic_insecure: $(APIC_INSECURE)
+                    TF_VAR_apic_password: $(APIC_PASSWORD)
 
                 # Apply the saved plan (re-init pulls the same provider/module
                 # versions; the tfplan guarantees we apply what Plan produced).
@@ -163,3 +169,8 @@ stages:
                     terraform apply -input=false "$(Pipeline.Workspace)/tfplan/tfplan"
                   workingDirectory: $(TF_WORKING_DIR)
                   displayName: "terraform apply tfplan"
+                  env:
+                    TF_VAR_apic_url: $(APIC_URL)
+                    TF_VAR_apic_username: $(APIC_USERNAME)
+                    TF_VAR_apic_insecure: $(APIC_INSECURE)
+                    TF_VAR_apic_password: $(APIC_PASSWORD)
